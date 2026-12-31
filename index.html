@@ -1,0 +1,126 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Signal Hunt: EW reporting drill</title>
+<meta name="claude:search" content="A phone-based electromagnetic warfare training game. Teams tune a simulated receiver, take a line of bearing, file a scored report and plot a fix from three stations. All signals and grids are fictional.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e6ebe8;--fg:#14232b;--card:#f8faf9;--line:#a9b8b4;--go:#1d5c73}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101d25;--fg:#e3edea;--card:#1a2c36;--line:#3d5661;--go:#e8a93a;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#101d25;--fg:#e3edea;--card:#1a2c36;--line:#3d5661;--go:#e8a93a;color-scheme:dark}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 Barlow,sans-serif}
+main{max-width:30rem;margin:auto;padding:1rem}
+h1,h2{font-family:'Barlow Condensed',sans-serif;margin:.4rem 0}h1{font-size:2.2rem}
+label{display:block;margin:.7rem 0 .2rem;font-weight:600}
+input,select,button{font:inherit;width:100%;padding:.65rem;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)}
+input[type=range]{padding:0;border:0;accent-color:var(--go)}
+button{background:var(--go);color:var(--bg);font-weight:600;border:0;margin-top:.8rem}
+.row{display:flex;gap:.5rem}.row button{margin-top:0}
+canvas{width:100%;display:block;border-radius:6px;background:#08151c}
+.big{font:600 1.8rem 'Barlow Condensed',sans-serif}
+section{display:none}section.on{display:block}
+li{margin:.3rem 0}
+</style></head><body><main>
+<h1>Signal Hunt</h1>
+<section id="s0" class="on">
+<p>Find the signal, take a bearing, report it. Then combine your bearing with two other stations to locate the emitter. All signals here are fictional.</p>
+<label for="cs">Your callsign</label><input id="cs" placeholder="VIPER 1">
+<label for="st">Your station (from instructor)</label><select id="st"><option>A</option><option>B</option><option>C</option></select>
+<label for="ms">Mission number (from instructor)</label><select id="ms"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+<button id="start">Start mission</button>
+</section>
+<section id="s1">
+<p id="brief"></p>
+<canvas id="wf" width="360" height="190"></canvas>
+<div class="big"><span id="fq"></span> MHz</div>
+<input type="range" id="tune" min="30" max="88" step="0.05" value="30" aria-label="Frequency">
+<div class="row"><button id="dn">Step down</button><button id="up">Step up</button></div>
+<label for="az">Antenna azimuth: <span id="azv">0</span>°</label><input type="range" id="az" min="0" max="359" value="0">
+<p>Signal strength: <span class="big" id="str">0</span> of 5</p>
+<button id="snd">Turn sound on</button>
+<button id="rep">Write report</button>
+</section>
+<section id="s2">
+<h2>Spot report (training format)</h2>
+<label>1. Date-time group (Zulu)</label><input id="dtg" placeholder="DDHHMMZ MON YY">
+<label>2. Reporting unit and station</label><input id="unit" readonly>
+<label>3. Frequency (MHz)</label><input id="rf" inputmode="decimal">
+<label>4. Signal type</label><select id="ty"><option value="">Choose</option><option>FM voice</option><option>Digital burst</option><option>Continuous wave</option><option>Broadband noise</option></select>
+<label>5. Line of bearing (degrees)</label><input id="lob" inputmode="numeric">
+<label>6. Signal strength (1–5)</label><input id="ss" inputmode="numeric">
+<label>7. MIJI category</label><select id="mi"><option value="">Choose</option><option>Not MIJI</option><option>Meaconing</option><option>Intrusion</option><option>Jamming</option><option>Interference</option></select>
+<button id="send">Send report</button>
+<button id="back">Back to receiver</button>
+</section>
+<section id="s3">
+<h2>Score: <span id="score"></span> of 100</h2><ul id="fb"></ul>
+<p>Read this to your team, or show your instructor:</p><p class="big" id="say"></p>
+<h2>Plot the fix</h2>
+<p>Enter the bearings from all three stations.</p>
+<div class="row"><input id="la" placeholder="A °" inputmode="numeric" aria-label="Bearing A"><input id="lb" placeholder="B °" inputmode="numeric" aria-label="Bearing B"><input id="lc" placeholder="C °" inputmode="numeric" aria-label="Bearing C"></div>
+<button id="plot">Draw lines of bearing</button>
+<canvas id="map" width="360" height="360"></canvas>
+<button id="rev">Reveal emitter</button>
+<button id="again">New mission</button>
+</section>
+</main><script>
+const $=i=>document.getElementById(i);
+const S={A:[1,2],B:[9,2],C:[5,9]};
+const M=[
+{f:42.35,t:'Digital burst',m:'Not MIJI',e:[4,6],b:'Intelligence expects an enemy data link somewhere to your front. It transmits in short bursts, so wait and watch.'},
+{f:51.8,t:'Broadband noise',m:'Jamming',e:[7,5],b:'The company net just became unusable under a loud hiss. Find the source.'},
+{f:36.15,t:'FM voice',m:'Intrusion',e:[3,4],b:'An unknown voice on your net is giving movement orders and fails authentication.'},
+{f:75.4,t:'Continuous wave',m:'Meaconing',e:[6,7],b:'A navigation beacon you know appears to be rebroadcasting from the wrong place. Vehicles are drifting off route.'},
+{f:63.25,t:'Broadband noise',m:'Interference',e:[5,4],b:'Static started when a friendly engineer team switched on generators. No hostile activity is reported.'}];
+let m,st,ac,on=false,lvl=0,done=false;
+const show=n=>{for(let i=0;i<4;i++)$('s'+i).className=i==n?'on':'';scrollTo(0,0)};
+const brg=(a,b)=>(Math.round(Math.atan2(b[0]-a[0],b[1]-a[1])*180/Math.PI)+360)%360;
+const diff=(a,b)=>Math.abs((a-b+540)%360-180);
+$('start').onclick=()=>{m=M[$('ms').value-1];st=$('st').value;done=false;
+$('brief').textContent=m.b+' You are station '+st+'.';
+['dtg','rf','ty','lob','ss','mi','la','lb','lc'].forEach(i=>$(i).value='');
+$('tune').value=30;$('az').value=0;$('azv').textContent=0;$('unit').value=($('cs').value||'UNKNOWN')+', station '+st;show(1)};
+const w=$('wf').getContext('2d');let k=0;
+setInterval(()=>{if(!m||!$('s1').classList.contains('on'))return;k++;
+const f=+$('tune').value;$('fq').textContent=f.toFixed(2);
+const live=m.t=='Digital burst'?k%25<8:m.t=='FM voice'?k%40<28:true;
+const az=+$('az').value,p=Math.max(0,Math.cos(diff(az,brg(S[st],m.e))*Math.PI/180));
+const near=Math.max(0,1-Math.abs(f-m.f)/(m.t=='Broadband noise'?1.5:.4));
+lvl=live?near*Math.pow(p,6):0;$('str').textContent=Math.round(lvl*5);
+w.drawImage($('wf'),0,3);w.fillStyle='#08151c';w.fillRect(0,0,360,3);
+for(let x=0;x<360;x+=3){const hz=f-4+x/45;let v=Math.random()*.18;const d=Math.abs(hz-m.f);
+if(live){const wid=m.t=='Broadband noise'?.9:m.t=='FM voice'?.12+.14*Math.random():m.t=='Digital burst'?.25:.04;if(d<wid)v+=(.25+.75*Math.pow(p,4))*(m.t=='Broadband noise'?Math.random():.9)}
+w.fillStyle=`hsl(${200-v*170} 80% ${8+v*55}%)`;w.fillRect(x,0,3,3)}
+w.fillStyle='#fff';w.fillRect(180,0,1,3);
+if(on&&lvl>.1&&k%4==0){const o=ac.createOscillator(),g=ac.createGain();o.type=m.t=='Broadband noise'?'sawtooth':'sine';
+o.frequency.value=m.t=='FM voice'?300+Math.random()*500:m.t=='Broadband noise'?80+Math.random()*900:m.t=='Digital burst'?1400:700;
+g.gain.value=.15*lvl;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+.12)}},80);
+const step=d=>$('tune').value=(+$('tune').value+d).toFixed(2);
+$('dn').onclick=()=>step(-.05);$('up').onclick=()=>step(.05);
+$('az').oninput=e=>$('azv').textContent=e.target.value;
+$('snd').onclick=()=>{ac=ac||new AudioContext();ac.resume();on=!on;$('snd').textContent=on?'Turn sound off':'Turn sound on'};
+$('rep').onclick=()=>show(2);$('back').onclick=()=>show(1);
+$('send').onclick=()=>{const MO='JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' ');
+const x=$('dtg').value.toUpperCase().match(/^(\d\d)(\d\d)(\d\d)Z ?([A-Z]{3}) ?(\d\d)$/);
+const okT=!!x&&Math.abs(Date.UTC(2000+ +x[5],MO.indexOf(x[4]),+x[1],+x[2],+x[3])-Date.now())<6e5;
+const b=brg(S[st],m.e),l=$('lob').value;
+const c=[['Date-time group',okT,15,'use current Zulu time, like 311430Z DEC 26'],
+['Frequency',Math.abs($('rf').value-m.f)<.08,20,m.f.toFixed(2)+' MHz'],
+['Signal type',$('ty').value==m.t,15,m.t],
+['Line of bearing',l!==''&&diff(+l,b)<=8,25,b+'°'],
+['Signal strength',+$('ss').value>=3&&+$('ss').value<=5,10,'peak the antenna for 3 to 5'],
+['MIJI category',$('mi').value==m.m,15,m.m]];
+$('score').textContent=c.reduce((s,r)=>s+(r[1]?r[2]:0),0);
+$('fb').innerHTML=c.map(r=>`<li>${r[0]}: ${r[1]?'correct':'missed. Answer: '+r[3]}</li>`).join('');
+$('say').textContent='Station '+st+', bearing '+(l||'none')+'°';
+$('l'+st.toLowerCase()).value=l;done=false;draw();show(3)};
+function draw(){const g=$('map').getContext('2d'),P=p=>[p[0]*36,360-p[1]*36];
+g.clearRect(0,0,360,360);g.strokeStyle='#23414f';g.lineWidth=1;
+for(let i=0;i<=360;i+=36){g.beginPath();g.moveTo(i,0);g.lineTo(i,360);g.moveTo(0,i);g.lineTo(360,i);g.stroke()}
+g.font='16px Barlow';g.lineWidth=2;
+for(const n in S){const [x,y]=P(S[n]),v=$('l'+n.toLowerCase()).value;g.fillStyle='#fff';g.fillRect(x-4,y-4,8,8);g.fillText(n,x+7,y+14);
+if(v!==''){const r=v*Math.PI/180;g.strokeStyle='#e8a93a';g.beginPath();g.moveTo(x,y);g.lineTo(x+500*Math.sin(r),y-500*Math.cos(r));g.stroke()}}
+if(done){const [x,y]=P(m.e);g.strokeStyle='#ff6b5e';g.beginPath();g.arc(x,y,10,0,7);g.stroke();g.fillStyle='#ff6b5e';g.fillText('Emitter',x+13,y)}}
+$('plot').onclick=draw;$('rev').onclick=()=>{done=true;draw()};
+$('again').onclick=()=>show(0);
+</script></body></html>
